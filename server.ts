@@ -41,6 +41,14 @@ const DATA_DIR = resolve(process.env.DATA_DIR ?? join(ROOT, "data"));
 const DATABASE_PATH = process.env.DATABASE_PATH ?? join(DATA_DIR, "app.db");
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
 const TURSO_AUTH_TOKEN = process.env.TURSO_AUTH_TOKEN ?? "";
+// Replit injects a Postgres DATABASE_URL that libsql cannot use. Only use
+// the libsql/Turso backend for a real libsql URL (or when USE_LIBSQL=1);
+// any other DATABASE_URL falls back to the local SQLite file.
+const USE_LIBSQL =
+  process.env.USE_LIBSQL === "1" ||
+  DATABASE_URL.startsWith("libsql://") ||
+  DATABASE_URL.startsWith("http://") ||
+  DATABASE_URL.startsWith("https://");
 const PORT = Number(process.env.PORT ?? 3000);
 
 const MIGRATIONS = [
@@ -84,7 +92,7 @@ let blobGet: (
   key: string,
 ) => Promise<{ mime: string; data: string } | null>;
 
-if (DATABASE_URL) {
+if (DATABASE_URL && USE_LIBSQL) {
   const client = createLibsqlClient({
     url: DATABASE_URL,
     authToken: TURSO_AUTH_TOKEN || undefined,
@@ -116,6 +124,9 @@ if (DATABASE_URL) {
   };
   console.log("database: libsql", DATABASE_URL.replace(/\/\/.*@/, "//***@"));
 } else {
+  if (DATABASE_URL) {
+    console.log("database: ignoring DATABASE_URL (not a libsql URL), using sqlite file");
+  }
   const sqlite = new Database(DATABASE_PATH);
   db = drizzleBun(sqlite, { schema });
   execSql = async (s) => {
